@@ -17,6 +17,14 @@ export const MIN_CLEAR_MS = 60 * 60 * 1000; // +29까지 1시간보다 빠르면
 // 단계 t까지 오르는 데 걸릴 수 있는 가장 짧은 시간 (빠른 강화 0.25초, 집중 강화 2초씩)
 export function minMsFor(t) { return 250 * Math.min(t, 15) + 2000 * Math.max(0, t - 15); }
 
+// 이번 주 랭킹: 한국 시간 월요일 0시에 새로 시작. 기록을 올린 시각 기준으로 주마다 따로 상위 100개, 12주 지나면 정리
+// (지난주에 시작한 도전도 이번 주에 기록을 올리면 이번 주 표에 들어감)
+const DAY = 86400000, KST = 9 * 3600000;
+export const weekOf = (t) => Math.floor((t + KST - 4 * DAY) / (7 * DAY));
+export const weekStart = (w) => w * 7 * DAY + 4 * DAY - KST;
+const WEEKS_KEPT = 12;
+const wk = (w, board) => 'w:' + String(w).padStart(5, '0') + ':' + board;
+
 const hex = (bytes) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 export function cleanRankName(s) {
   s = String(s || '').replace(/[\u0000-\u001f\u007f<>&"'`\\]/g, '').replace(/\s+/g, ' ').trim();
@@ -38,6 +46,15 @@ export class Rank extends DurableObject {
     this.lastTidy = now;
     const old = await this.ctx.storage.list({ prefix: 'r:', end: 'r:' + (now - RUN_TTL).toString(36), limit: 500 });
     if (old.size) await this.ctx.storage.delete([...old.keys()]);
+    const oldW = await this.ctx.storage.list({ prefix: 'w:', end: wk(weekOf(now) - WEEKS_KEPT, ''), limit: 500 });
+    if (oldW.size) await this.ctx.storage.delete([...oldW.keys()]);
+  }
+  // 주간 표 (처음 열 때 전체 표에서 그 주에 올린 기록을 옮겨 와서 시작)
+  async weekBoard(w, board) {
+    const b = await this.ctx.storage.get(wk(w, board));
+    if (b) return b;
+    const all = (await this.ctx.storage.get('b:' + board)) || { list: [] };
+    return { list: all.list.filter((e) => weekOf(e.at) === w).map((e) => ({ ...e })).sort(board === 'best' ? bestOrder : clearOrder) };
   }
   minMs(t) { return this.fast ? 0 : minMsFor(t); }
   minClear() { return this.fast ? 1000 : MIN_CLEAR_MS; }
@@ -67,22 +84,31 @@ export class Rank extends DurableObject {
     if (!r || r.token !== String(token || '')) return null;
     return r;
   }
-  // 이름이 있으면 표에 넣거나 고침 (한 도전에 한 줄)
+  // 이름이 있으면 표에 넣거나 고침 (한 도전에 한 줄). 전체 표와 기록을 올린 주의 주간 표 둘 다
+  // 돌려주는 값: { place: 전체 순위, weekPlace: 이번 주 순위(이번 주 기록일 때만) }
   async upsert(board, runId, entry, order) {
-    const key = 'b:' + board;
-    const b = (await this.ctx.storage.get(key)) || { list: [] };
-    const old = b.list.find((e) => e.run === runId);
-    if (old) Object.assign(old, entry);
-    else b.list.push({ id: hex(6), run: runId, ...entry });
-    b.list.sort(order);
-    const idx = b.list.findIndex((e) => e.run === runId);
-    b.list = b.list.slice(0, KEEP);
-    await this.ctx.storage.put(key, b);
-    return idx >= 0 && idx < KEEP ? idx + 1 : null;
+    const put = async (key, b) => {
+      const old = b.list.find((e) => e.run === runId);
+      if (old) Object.assign(old, entry);
+      else b.list.push({ id: hex(6), run: runId, ...entry });
+      b.list.sort(order);
+      const idx = b.list.findIndex((e) => e.run === runId);
+      b.list = b.list.slice(0, KEEP);
+      await this.ctx.storage.put(key, b);
+      return idx >= 0 && idx < KEEP ? idx + 1 : null;
+    };
+    const w = weekOf(entry.at);
+    const wb = await this.weekBoard(w, board);
+    const place = await put('b:' + board, (await this.ctx.storage.get('b:' + board)) || { list: [] });
+    const weekPlace = await put(wk(w, board), wb);
+    return { place, weekPlace: w === weekOf(Date.now()) ? weekPlace : null };
   }
   async placeIn(board, test) {
     const b = (await this.ctx.storage.get('b:' + board)) || { list: [] };
     return b.list.filter(test).length + 1;
+  }
+  async weekPlaceIn(board, test) {
+    return (await this.weekBoard(weekOf(Date.now()), board)).list.filter(test).length + 1;
   }
 
   // 최고 단계 알리기 (높아졌을 때만 바뀜)
@@ -97,9 +123,9 @@ export class Rank extends DurableObject {
       r.best = tier; r.attempts = attempts; r.bestAt = now;
       await this.ctx.storage.put('r:' + body.run, r);
     }
-    let place = null;
-    if (r.name && r.best > 0) place = await this.upsert('best', body.run, { name: r.name, tier: r.best, attempts: r.attempts, at: r.bestAt || now }, bestOrder);
-    return { ok: true, best: r.best, place, named: !!r.name };
+    let place = null, weekPlace = null;
+    if (r.name && r.best > 0) ({ place, weekPlace } = await this.upsert('best', body.run, { name: r.name, tier: r.best, attempts: r.attempts, at: r.bestAt || now }, bestOrder));
+    return { ok: true, best: r.best, place, weekPlace, named: !!r.name };
   }
   // +29 완성 (같은 도전으로 여러 번 불러도 처음 잰 시간 그대로)
   async clear(body) {
@@ -119,12 +145,15 @@ export class Rank extends DurableObject {
       await this.ctx.storage.put('r:' + body.run, r);
     }
     if (r.rejected) return { error: '기록이 너무 빨라서 확인할 수 없어요. 관리자에게 자동으로 알렸어요', ms: r.ms };
-    let place;
+    let place, weekPlace;
     if (r.name) {
-      place = await this.upsert('clear', body.run, { name: r.name, ms: r.ms, attempts: r.cAttempts, at: r.clearAt }, clearOrder);
+      ({ place, weekPlace } = await this.upsert('clear', body.run, { name: r.name, ms: r.ms, attempts: r.cAttempts, at: r.clearAt }, clearOrder));
       await this.upsert('best', body.run, { name: r.name, tier: MAX_TIER, attempts: r.cAttempts, at: r.clearAt }, bestOrder);
-    } else place = await this.placeIn('clear', (e) => e.ms <= r.ms);
-    return { ok: true, ms: r.ms, place, named: !!r.name };
+    } else {
+      place = await this.placeIn('clear', (e) => e.ms <= r.ms);
+      weekPlace = weekOf(r.clearAt) === weekOf(Date.now()) ? await this.weekPlaceIn('clear', (e) => e.ms <= r.ms) : null;
+    }
+    return { ok: true, ms: r.ms, place, weekPlace, named: !!r.name };
   }
   // 이름 정하기 (한 도전에 한 번). 이미 올라간 기록이 있으면 바로 표에 들어감
   async setName(body) {
@@ -136,24 +165,38 @@ export class Rank extends DurableObject {
     r.name = name;
     await this.ctx.storage.put('r:' + body.run, r);
     const out = { ok: true, name };
-    if (r.best > 0) out.bestPlace = await this.upsert('best', body.run, { name, tier: r.best, attempts: r.attempts, at: r.bestAt || Date.now() }, bestOrder);
-    if (r.clearAt && !r.rejected) out.clearPlace = await this.upsert('clear', body.run, { name, ms: r.ms, attempts: r.cAttempts, at: r.clearAt }, clearOrder);
+    if (r.best > 0) { const x = await this.upsert('best', body.run, { name, tier: r.best, attempts: r.attempts, at: r.bestAt || Date.now() }, bestOrder); out.bestPlace = x.place; out.bestWeekPlace = x.weekPlace; }
+    if (r.clearAt && !r.rejected) { const x = await this.upsert('clear', body.run, { name, ms: r.ms, attempts: r.cAttempts, at: r.clearAt }, clearOrder); out.clearPlace = x.place; out.clearWeekPlace = x.weekPlace; }
     return out;
   }
-  async board() {
+  async board(period) {
+    const st = await this.stats();
+    if (period === 'week') {
+      const w = weekOf(Date.now());
+      const best = await this.weekBoard(w, 'best'), clear = await this.weekBoard(w, 'clear');
+      return { period: 'week', best: best.list.map(pub), clear: clear.list.map(pub), starts: st.starts, clears: st.clears, weekStart: weekStart(w), weekEnd: weekStart(w + 1) };
+    }
     const best = (await this.ctx.storage.get('b:best')) || { list: [] };
     const clear = (await this.ctx.storage.get('b:clear')) || { list: [] };
-    const st = await this.stats();
-    return { best: best.list.map(pub), clear: clear.list.map(pub), starts: st.starts, clears: st.clears };
+    return { period: 'all', best: best.list.map(pub), clear: clear.list.map(pub), starts: st.starts, clears: st.clears };
   }
+  // 지우면 전체 표와 그 도전이 들어간 주간 표에서 모두 빠짐 (주간 표는 도전 번호로 찾음)
   async remove(board, id) {
     if (board !== 'best' && board !== 'clear') return false;
     const b = await this.ctx.storage.get('b:' + board);
     if (!b) return false;
-    const before = b.list.length;
+    const gone = b.list.find((e) => e.id === id);
+    if (!gone) return false;
     b.list = b.list.filter((e) => e.id !== id);
     await this.ctx.storage.put('b:' + board, b);
-    return b.list.length < before;
+    const weeks = await this.ctx.storage.list({ prefix: 'w:' });
+    for (const [k, wb] of weeks) {
+      if (!k.endsWith(':' + board)) continue;
+      const before = wb.list.length;
+      wb.list = wb.list.filter((e) => e.run !== gone.run);
+      if (wb.list.length < before) await this.ctx.storage.put(k, wb);
+    }
+    return true;
   }
   async report(why, id, r) {
     try {

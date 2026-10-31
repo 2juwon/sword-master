@@ -91,7 +91,7 @@ export default {
           return json(r);
         }
       }
-      if (p === '/api/rank' && request.method === 'GET') return json(await rankStub(env).board());
+      if (p === '/api/rank' && request.method === 'GET') return json(await rankStub(env).board(url.searchParams.get('period') === 'week' ? 'week' : 'all'));
       if (p === '/api/stats') { const b = await rankStub(env).board(); return json({ starts: b.starts, clears: b.clears }); }
       if (p === '/api/feedback' && request.method === 'POST') {
         const b = await body(request, 40000);

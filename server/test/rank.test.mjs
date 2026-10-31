@@ -55,6 +55,13 @@ ok(adm0.status === 401, '관리자 비밀번호 틀리면 거절');
 const adm = await get('/api/admin/rank', { 'x-admin-key': 'test' });
 const del = await fetch(BASE + '/api/admin/rank/best/' + adm.best[1].id, { method: 'DELETE', headers: { 'x-admin-key': 'test' } }).then((r) => r.json());
 ok(del.ok, '관리자가 기록 지우기');
+// 이번 주 / 전체
+ok(up.weekPlace === 1 && c2.weekPlace === 1 && cl.weekPlace === 1 && dc.weekPlace === 2, '이번 주 순위도 같이 줌');
+ok(dn.clearWeekPlace === 2 && dn.bestWeekPlace === 1, '이름 정할 때 이번 주 순위');
+const wk = await get('/api/rank?period=week'), al = await get('/api/rank');
+ok(wk.period === 'week' && al.period === 'all' && wk.weekStart <= Date.now() && Date.now() < wk.weekEnd && new Date(wk.weekStart + 9 * 3600000).getUTCDay() === 1, '이번 주 = 한국 시간 월요일 0시부터');
+ok(wk.best.map((e) => e.name).join() === al.best.map((e) => e.name).join() && wk.clear.map((e) => e.name).join() === al.clear.map((e) => e.name).join(), '이번 주 표와 전체 표 (모두 이번 주 기록이라 같음, 지운 기록은 둘 다 빠짐) ' + wk.best.map((e) => e.name).join(','));
+ok(!wk.best.some((e) => 'run' in e), '이번 주 표도 도전 번호는 안 보임');
 const fb = await get('/api/admin/feedback', { 'x-admin-key': 'test' });
 ok(fb.items.some((i) => /너무 빠른 클리어/.test(i.text)), '너무 빠른 클리어는 의견함에 자동 신고');
 const f = await post('/api/feedback', { kind: 'idea', text: '재밌어요', context: { tier: 3 } });
