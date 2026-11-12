@@ -22,6 +22,8 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .title{font-family:var(--display);font-size:22px;letter-spacing:.02em;color:var(--gold);margin:0;white-space:nowrap;text-shadow:0 0 18px rgba(255,140,40,.35)}
 .title small{font-size:12px;color:var(--muted);letter-spacing:.08em;margin-left:4px}
 .spacer{flex:1}
+@media (max-width:440px){.title{font-size:18px}.top{gap:5px}.chip{padding:4px 8px 4px 6px;font-size:13px}.top .icon-btn{width:30px;height:30px}}
+@media (max-width:360px){.title{display:none}}
 .chip{display:flex;align-items:center;gap:5px;background:var(--raise);border:1px solid var(--line);border-radius:999px;padding:5px 10px 5px 7px;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
 .chip svg{width:16px;height:16px;flex:none}
 .chip b{font-weight:400}
@@ -175,6 +177,10 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .seg{display:flex;gap:6px;margin-bottom:8px}
 .seg button{flex:1;padding:9px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);font-size:14px;color:var(--muted)}
 .seg button[aria-pressed=true]{background:linear-gradient(#4a3424,#2c1f18);border-color:#8a6236;color:var(--gold)}
+.qty{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 0 10px}
+.qty .sbtn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 4px}
+.qty .sbtn b{font-weight:400;font-size:15px}
+.qty .sbtn small{font-size:11px;opacity:.85;white-space:nowrap}
 .fail-acts{display:flex;flex-direction:column;gap:8px;margin:10px 0 14px}
 .fail-acts .sbtn{position:relative;overflow:hidden;padding:13px 14px;font-size:15px;display:flex;align-items:center;gap:8px;justify-content:center}
 .fail-acts .sbtn svg{width:18px;height:18px;flex:none}
@@ -183,7 +189,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .fail-acts .rev{background:linear-gradient(180deg,#4c9cf0,#2a6fc4);border-color:#8fc4ff;color:#fff}
 .fail-acts .rev:disabled{background:var(--raise);border-color:var(--line);color:var(--muted)}
 .fail-acts .arming{opacity:.55}
-.fail-acts .arming::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:100%;background:rgba(255,255,255,.7);transform-origin:left;animation:arm 1s linear forwards}
+.fail-acts .arming::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:100%;background:rgba(255,255,255,.7);transform-origin:left;animation:arm .35s linear forwards}
 @keyframes arm{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#2e2224;border:1px solid var(--line);padding:10px 16px;border-radius:999px;z-index:40;font-size:14px;max-width:calc(100% - 40px);text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.5);animation:up .2s}
 .ending{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,rgba(255,160,60,.18),rgba(10,6,6,.82));padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
@@ -289,11 +295,12 @@ const T=[
 ];
 const MAX=T.length-1;
 const SHOP=[
- {k:'p1',n:'깨짐 방지권 1장',d:'부서진 검을 되살릴 때 써요',price:400000,prot:1},
- {k:'p3',n:'깨짐 방지권 3장',d:'1장씩 사는 것보다 10만원 아껴요',price:1100000,prot:3},
- {k:'w9',n:'+9 워프권',d:'80% 확률로 +9 폭풍 레이피어부터 시작',price:150000,to:9,ch:80},
- {k:'w13',n:'+13 워프권',d:'70% 확률로 +13 용암 마검부터 시작',price:1500000,to:13,ch:70},
- {k:'w15',n:'+15 워프권',d:'60% 확률로 +15 마왕의 도끼검부터 시작',price:6000000,to:15,ch:60}
+ {k:'p1',prot:1,price:400000},
+ {k:'p10',prot:10,price:3800000},   // 5% 싸게
+ {k:'p100',prot:100,price:36000000}, // 10% 싸게
+ {k:'w9',n:'+9 워프권',d:'80% 확률로 +9 폭풍 레이피어를 보관함에 넣어 줘요',price:150000,to:9,ch:80},
+ {k:'w13',n:'+13 워프권',d:'70% 확률로 +13 용암 마검을 보관함에 넣어 줘요',price:1500000,to:13,ch:70},
+ {k:'w15',n:'+15 워프권',d:'60% 확률로 +15 마왕의 도끼검을 보관함에 넣어 줘요',price:6000000,to:15,ch:60}
 ];
 const RECIPES=[
  {in:{iron:15},out:{prot:1}},{in:{rune:10},out:{prot:1}},{in:{light:8},out:{sw:13}},
@@ -499,6 +506,7 @@ const ICON={
  soul:'<path d="M16 3c4 6 10 9 10 16a10 10 0 0 1-20 0c0-4 3-7 4-10 1 3 3 4 3 4 0-4 1-7 3-10z" fill="#8a4cf0"/><path d="M16 11c2 4 5 6 5 9a5 5 0 0 1-10 0c0-2 2-3 2-5 1 2 2 2 2 2 0-2 0-4 1-6z" fill="#d6b8ff"/><circle cx="13.5" cy="21" r="1.2" fill="#2a0f4a"/><circle cx="18.5" cy="21" r="1.2" fill="#2a0f4a"/>',
  axe:'<path d="M3 27c3-9 8-13 13-13s10 4 13 13z" fill="#bdb5cc"/><path d="M8 27c2-6 5-9 8-9" stroke="#fff" stroke-width="1.2" fill="none" opacity=".6"/><circle cx="12" cy="23" r=".9" fill="#7a7290"/><circle cx="19" cy="21" r=".9" fill="#7a7290"/><circle cx="22" cy="25" r=".9" fill="#7a7290"/><path d="M20 4c4 1 7 4 7 8l-5-1-2-2z" fill="#e8e2f2"/><path d="M19 5l-4 7" stroke="#4a3a2a" stroke-width="2"/>',
  crystal:'<path d="M9 27l-3-9 4-9 4 9z" fill="#8fdcff"/><path d="M16 27l-4-12 5-12 5 12z" fill="#c4f6ff"/><path d="M17 3l5 12-5 12z" fill="#7cc8ee"/><path d="M24 27l-2-7 3-6 3 6z" fill="#a8e8ff"/><path d="M15 9l2-5" stroke="#fff" stroke-width="1"/>',
+ bag:'<rect x="5" y="10" width="22" height="17" rx="3" fill="none" stroke="#c8b8a8" stroke-width="2"/><path d="M12 10V7h8v3M5 17h22" stroke="#c8b8a8" stroke-width="2" fill="none"/>',
  prot:'<path d="M16 3L5 7v8c0 6.5 4.6 11.4 11 14 6.4-2.6 11-7.5 11-14V7z" fill="#4c9cf0"/><path d="M16 3L5 7v8c0 6.5 4.6 11.4 11 14z" fill="#6fb6ff"/><path d="M11 16l3.5 3.5L21 13" stroke="#0b2440" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
 };
 const RAR={iron:0,rune:1,light:1,red:1,lava:2,soul:2,axe:3,crystal:3,prot:1};
@@ -964,14 +972,16 @@ function breakNow(g){
   anim={type:'broken',t0:nowT,tier};
   save();ui();
 }
-const ARM_MS=1000; // 부서짐 창 버튼이 눌리기 시작하는 시간 (연타로 잘못 누르지 않게)
+const ARM_MS=350; // 부서짐 창 버튼이 눌리기 시작하는 시간 (연타로 잘못 누르지 않게)
 function openFail(){
   const tier=anim.tier,need=T[tier].prot,canRev=need>0&&S.prot>=need;
   if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
-  // 버튼은 창 위쪽에 두고(아래 강화 버튼 자리와 안 겹치게), 1초 동안 잠가 둠
+  // 버튼은 창 위쪽에 두고(아래 강화 버튼 자리와 안 겹치게), 잠깐 잠가 둠
   let h=`<div class="fail-h">+${tier} ${T[tier].n}이(가) 부서졌어요</div><div class="fail-acts">`;
   if(need>0)h+=`<button class="sbtn rev arming" id="fRev" disabled data-ok="${canRev?1:0}">${holdSvg}<span>방지권 ${need}장으로 되살리기</span><small>가진 것 ${S.prot}장</small></button>`;
-  h+=`<button class="sbtn arming" id="fNew" disabled data-ok="1"><span>녹슨 철검으로 다시 시작</span></button></div>`;
+  h+=`<button class="sbtn arming" id="fNew" disabled data-ok="1"><span>녹슨 철검으로 다시 시작</span></button>`;
+  if(S.store.length)h+=`<button class="sbtn arming" id="fBag" disabled data-ok="1">${icon('bag','ic')}<span>보관함에서 검 꺼내기</span><small>${S.store.length}자루 · 가장 높은 +${S.store[0]}</small></button>`;
+  h+=`</div>`;
   if(need<0)h+=`<p class="note">+26부터는 방지권으로 되살릴 수 없어요.</p>`;
   else if(need>0&&!canRev)h+=`<p class="note">방지권이 ${need-S.prot}장 모자라요. 상점이나 조합소에서 구할 수 있어요.</p>`;
   h+=lastDrop?`<p class="note">잔해에서 주웠어요</p><div class="mats"><span class="mat">${itemSvg(lastDrop.k)}${ITEMS[lastDrop.k].n} ×${lastDrop.n}</span></div>`:`<p class="note">쓸 만한 잔해는 없었어요.</p>`;
@@ -979,8 +989,9 @@ function openFail(){
   sheet('부서짐',h,false);
   resumeNeedle();
   setTimeout(()=>{document.querySelectorAll('.fail-acts .arming').forEach(b=>{b.classList.remove('arming');b.disabled=b.dataset.ok!=='1'})},ARM_MS);
-  const rv=$('#fRev');if(rv)rv.onclick=()=>{if(rv.disabled||S.prot<need)return;S.prot-=need;closeSheet(true);hidden=false;shards=[];anim={type:'appear',t0:nowT};pop=.6;popV=0;splash('되살렸다',`+${tier} ${T[tier].n}`,'#6fb6ff');SFX.ok(3);save();ui()};
-  $('#fNew').onclick=()=>{if($('#fNew').disabled)return;S.tier=0;closeSheet(true);hidden=false;shards=[];anim={type:'appear',t0:nowT};save();ui()};
+  const rv=$('#fRev');if(rv)rv.onclick=()=>{if(rv.disabled||S.prot<need)return;S.prot-=need;closeSheet(true);clearBroken();pop=.6;popV=0;splash('되살렸다',`+${tier} ${T[tier].n}`,'#6fb6ff');SFX.ok(3);save();ui()};
+  $('#fNew').onclick=()=>{if($('#fNew').disabled)return;S.tier=0;closeSheet(true);clearBroken();save();ui()};
+  const fb=$('#fBag');if(fb)fb.onclick=()=>{if(fb.disabled)return;failBag=true;closeSheet(true);bagTab='sw';bagSel=0;openBag()};
 }
 // 다음 강화할 돈이 없을 때: 팔 게 있으면 판매를 권하고, 팔아도 1천원이 안 되면 지원금
 function assets(){return S.money+(S.tier>0&&T[S.tier].sell>0?T[S.tier].sell:0)+S.store.reduce((a,t)=>a+Math.max(0,T[t].sell),0)}
@@ -1053,24 +1064,39 @@ let toastT=0;function toast(m){document.querySelectorAll('.toast').forEach(e=>e.
 /* ───── 시트 ───── */
 let sheetOpen=false,sheetClosable=true;
 function sheet(title,html,closable=true){$('#shT').textContent=title;$('#shB').innerHTML=html;$('#shX').hidden=!closable;sheetClosable=closable;$('#sheetBg').hidden=false;sheetOpen=true}
-function closeSheet(force){if(!sheetClosable&&!force)return;$('#sheetBg').hidden=true;sheetOpen=false}
+let failBag=false; // 부서짐 창에서 보관함을 열어 둔 상태 (아직 아무것도 고르지 않음)
+function closeSheet(force){if(!sheetClosable&&!force)return;$('#sheetBg').hidden=true;sheetOpen=false;
+  if(failBag&&!force&&anim.type==='broken'){setTimeout(()=>{if(!sheetOpen&&failBag)openFail()},0)}}
+function clearBroken(){failBag=false;hidden=false;shards=[];anim={type:'appear',t0:nowT}}
 $('#shX').onclick=()=>closeSheet();
 $('#sheetBg').addEventListener('click',e=>{if(e.target.id==='sheetBg')closeSheet()});
 
 function openShop(){
-  const at0=S.tier===0;
-  let h=at0?'<p class="note">워프권은 실패하면 돈만 날아가요. 방지권은 부서진 검을 되살릴 때 써요.</p>':`<p class="note">상점은 녹슨 철검(+0)을 들고 있을 때만 열려요. 지금 검을 팔거나 보관한 뒤에 오세요.</p>`;
-  for(const it of SHOP){h+=`<div class="row"><div class="grow"><div class="t">${it.n}</div><div class="d">${it.d}</div></div><button class="sbtn ${S.money>=it.price&&at0?'hot':''}" data-buy="${it.k}" ${S.money>=it.price&&at0?'':'disabled'}>${won(it.price)}</button></div>`}
+  const full=S.store.length>=STORE_CAP;
+  let h=`<p class="note">워프권으로 얻은 검은 보관함에 들어가요. 실패하면 돈만 날아가요. 지금 든 검은 그대로예요.</p>`;
+  h+=`<div class="row">${icon('prot','ic')}<div class="grow"><div class="t">깨짐 방지권</div><div class="d">부서진 검을 되살릴 때 써요 · 가진 것 ${S.prot.toLocaleString()}장</div></div></div><div class="qty">`;
+  for(const it of SHOP.filter(x=>x.prot)){const can=S.money>=it.price;
+    h+=`<button class="sbtn ${can?'hot':''}" data-buy="${it.k}" ${can?'':'disabled'}><b>${it.prot}장</b><small>${won(it.price)}${it.prot>1?` · ${it.prot===10?'5':'10'}% 할인`:''}</small></button>`}
+  h+='</div>';
+  for(const it of SHOP.filter(x=>x.to)){const can=S.money>=it.price&&!full;
+    h+=`<div class="row"><div class="grow"><div class="t">${it.n}</div><div class="d">${it.d}</div></div><button class="sbtn ${can?'hot':''}" data-buy="${it.k}" ${can?'':'disabled'}>${won(it.price)}</button></div>`}
+  if(full)h+=`<p class="note" style="color:var(--danger)">보관함이 가득 찼어요(${STORE_CAP}칸). 검을 꺼내거나 팔면 워프권을 살 수 있어요.</p>`;
   sheet('상점',h);
   $('#shB').querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>buy(b.dataset.buy));
 }
 function buy(k){
-  const it=SHOP.find(x=>x.k===k);if(!it||S.money<it.price||S.tier!==0)return;
+  const it=SHOP.find(x=>x.k===k);if(!it||S.money<it.price)return;
+  if(it.prot){S.money-=it.price;S.prot+=it.prot;SFX.coin();toast(`방지권 ${it.prot}장을 샀어요 · 가진 것 ${S.prot.toLocaleString()}장`);save();ui();openShop();return}
+  if(S.store.length>=STORE_CAP){toast(`보관함이 가득 찼어요(${STORE_CAP}칸)`);return}
   S.money-=it.price;
-  if(it.prot){S.prot+=it.prot;SFX.coin();toast(`방지권 ${it.prot}장을 샀어요`);save();ui();openShop();return}
   closeSheet();
-  if(Math.random()*100<it.ch){S.tier=it.to;S.dex[it.to]=1;S.best=Math.max(S.best,it.to);pop=1.4;popV=0;flash=.8;const g=geom(V[S.tier],layout().cx,layout().cy,layout().size);burst(g.cx,g.gy-g.len*.5,70,[glowOf(V[S.tier],nowT)||'#fff','#fff']);splash(`+${it.to} 워프 성공`,T[it.to].n,glowOf(V[S.tier],nowT)||'#ffc95a');SFX.ok(it.to)}
-  else{splash('워프 실패','돈만 날렸어요','#ff5468');SFX.crack()}
+  if(Math.random()*100<it.ch){
+    S.store.push(it.to);S.store.sort((a,b)=>b-a);S.dex[it.to]=1;S.best=Math.max(S.best,it.to);
+    const col=glowOf(V[it.to],nowT)||'#ffc95a',L=layout();
+    flash=.5;flashC='255,240,200';burst(L.cx,L.cy-L.size*.2,50,[col,'#fff']);
+    splash(`+${it.to} 워프 성공`,`${T[it.to].n} · 보관함에 넣었어요`,col);SFX.ok(it.to);
+    toast('보관함에서 꺼내 쓰세요');
+  }else{splash('워프 실패','돈만 날렸어요','#ff5468');SFX.crack()}
   save();ui();
 }
 const canCraft=r=>Object.entries(r.in).every(([k,n])=>(S.items[k]||0)>=n)&&(!r.out.sw||S.store.length<STORE_CAP);
@@ -1089,8 +1115,9 @@ function miniSword(cn,t){const c=cn.getContext('2d');c.setTransform(2,0,0,2,0,0)
 function usesOfSword(t){return T.map((x,i)=>x.cost&&x.cost.sw===t?`+${i} → +${i+1} 강화 재료 (${x.cost.n}자루)`:null).filter(Boolean)}
 function usesOfItem(k){const u=[];T.forEach((x,i)=>{if(x.cost&&x.cost.it===k)u.push(`+${i} → +${i+1} 강화 재료 (${x.cost.n}개)`)});RECIPES.forEach(r=>{if(r.in[k])u.push(`${r.in[k]}개 → ${r.out.prot?'방지권 '+r.out.prot+'장':'+'+r.out.sw+' '+T[r.out.sw].n}`)});return u}
 function openBag(){
-  const at0=S.tier===0&&!busy();
-  let h=`<div class="inv"><div class="inv-top"><div class="inv-tabs"><button class="inv-tab ${bagTab==='sw'?'on':''}" data-tab="sw">검</button><button class="inv-tab ${bagTab==='it'?'on':''}" data-tab="it">재료</button></div><span class="inv-cap">${bagTab==='sw'?`${S.store.length} / ${STORE_CAP}칸`:won(S.money)}</span></div><div class="grid">`;
+  const at0=(S.tier===0&&!busy())||(failBag&&anim.type==='broken');
+  let h=failBag&&anim.type==='broken'?`<p class="note" style="margin-top:0">부서진 검 대신 꺼내 들 검을 골라요. 그냥 닫으면 부서짐 창으로 돌아가요.</p>`:'';
+  h+=`<div class="inv"><div class="inv-top"><div class="inv-tabs"><button class="inv-tab ${bagTab==='sw'?'on':''}" data-tab="sw">검</button><button class="inv-tab ${bagTab==='it'?'on':''}" data-tab="it">재료</button></div><span class="inv-cap">${bagTab==='sw'?`${S.store.length} / ${STORE_CAP}칸`:won(S.money)}</span></div><div class="grid">`;
   let det='';
   if(bagTab==='sw'){
     if(bagSel>=S.store.length)bagSel=Math.max(0,S.store.length-1);
@@ -1117,7 +1144,7 @@ function openBag(){
   B.querySelectorAll('canvas[data-sw]').forEach(cn=>miniSword(cn,+cn.dataset.sw));
   B.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{bagTab=b.dataset.tab;bagSel=0;openBag()});
   B.querySelectorAll('.grid [data-i]').forEach(b=>b.onclick=()=>{bagSel=+b.dataset.i;openBag()});
-  const o=$('#iOut');if(o)o.onclick=()=>{const t=S.store[bagSel];if(S.tier!==0||busy())return;S.store.splice(bagSel,1);S.tier=t;closeSheet();pop=1.3;popV=0;splash(`+${t} 꺼냈다`,T[t].n,glowOf(V[t],nowT)||'#ffc95a');save();ui()};
+  const o=$('#iOut');if(o)o.onclick=()=>{const t=S.store[bagSel];const fromFail=failBag&&anim.type==='broken';if(!fromFail&&(S.tier!==0||busy()))return;if(fromFail)clearBroken();S.store.splice(bagSel,1);S.tier=t;S.crack=false;closeSheet(true);pop=1.3;popV=0;splash(`+${t} 꺼냈다`,T[t].n,glowOf(V[t],nowT)||'#ffc95a');save();ui()};
   const sl=$('#iSell');if(sl)sl.onclick=()=>{const t=S.store[bagSel];if(sl.dataset.armed!=='1'){sl.dataset.armed='1';sl.textContent=`한 번 더 누르면 ${won(T[t].sell)}에 판매`;sl.classList.add('hot');return}S.store.splice(bagSel,1);S.money+=T[t].sell;S.bestSale=Math.max(S.bestSale,T[t].sell);SFX.coin();toast(`+${t} ${T[t].n}을(를) ${won(T[t].sell)}에 팔았어요`);save();ui();openBag()};
   const sh=$('#iShop');if(sh)sh.onclick=openShop;
   const cr=$('#iCraft');if(cr)cr.onclick=openCraft;
