@@ -1,0 +1,22 @@
+// 원탁 훌라 칩 연동 시험: cd server && npx wrangler dev  →  node test/hoola.test.mjs
+const BASE = process.env.BASE || 'http://127.0.0.1:8787';
+let fails = 0, n = 0;
+const ok = (c, m) => { n++; if (!c) fails++; console.log(c ? '✓' : '✗', m); };
+const req = (p, b) => fetch(BASE + p, b === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
+const D = (d, k = 1) => ({ v: 1, best: 150, dev: { aaaaaaaa: { n: k, d, g: 1, w: 1, r: 5 } } });
+ok((await req('/api/hoola', { data: { money: 1, tier: 1 } })).status === 400, '다른 게임 내용은 거절');
+ok((await req('/api/hoola', { data: { ...D(1), dev: { aaaaaaaa: { n: 1, d: 1.5, g: 0, w: 0, r: 0 } } } })).status === 400, '정수가 아니면 거절');
+ok((await req('/api/hoola', { data: { ...D(1), dev: { '__proto__x': { n: 1, d: 1, g: 0, w: 0, r: 0 } } } })).status === 400, '이상한 기기 이름 거절');
+const a = await req('/api/hoola', { data: D(50) });
+ok(/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/.test(a.code) && a.rev === 1, '코드 만들기');
+const g = await req('/api/hoola/' + a.code.toLowerCase());
+ok(g.status === 200 && g.data.dev.aaaaaaaa.d === 50, '불러오기');
+ok((await req('/api/hoola/' + a.code, { data: D(60, 2), baseRev: 1 })).rev === 2, '저장');
+const c = await req('/api/hoola/' + a.code, { data: D(70, 3), baseRev: 1 });
+ok(c.status === 409 && c.rev === 2 && c.data.dev.aaaaaaaa.d === 60, '늦은 저장은 409 + 서버 기록');
+ok((await req('/api/save/' + a.code)).status === 404, '훌라 코드로 검 강화 기록은 안 열림');
+const s = await req('/api/save', { data: { money: 1, tier: 2 } });
+ok((await req('/api/hoola/' + s.code)).status === 404, '검 강화 코드로 훌라 칩은 안 열림');
+ok((await req('/api/hoola/2222-2222-2222')).status === 404, '없는 코드 404');
+console.log(`\n${n - fails}/${n} 통과`);
+process.exit(fails ? 1 : 0);

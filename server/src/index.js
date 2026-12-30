@@ -2,6 +2,7 @@
  * - Rank: 최고 강화 랭킹 + 클리어(+29) 시간 랭킹
  * - Inbox: 의견·고장 신고함, 관리 페이지 /admin
  * - Save: 계정 연동(연동 코드로 다른 기기에서 이어 하기)
+ * - /api/hoola: 원탁 훌라(2juwon.github.io/hoola)의 '내 칩' 연동. 같은 Save를 쓰지만 이름을 'hoola:'로 갈라서 검 강화 기록과 섞이지 않음
  */
 import { Inbox, ADMIN_HTML } from './inbox.js';
 import { Rank } from './rank.js';
@@ -38,6 +39,22 @@ function saveData(b) {
   if (!d || typeof d !== 'object' || Array.isArray(d) || typeof d.money !== 'number' || typeof d.tier !== 'number') return null;
   const s = JSON.stringify(d);
   return s.length <= MAX_SAVE ? JSON.parse(s) : null;
+}
+// 원탁 훌라 칩: 기기마다 한 칸 { n 고친 횟수, d 번 칩 합계, g 게임, w 1등, r 판 }
+const hoolaStub = (env, code) => env.SAVE.get(env.SAVE.idFromName('hoola:' + code));
+function hoolaData(b) {
+  const d = b && b.data;
+  const int = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
+  if (!d || d.v !== 1 || !int(d.best, 0, 1e9) || !d.dev || typeof d.dev !== 'object' || Array.isArray(d.dev)) return null;
+  const ids = Object.keys(d.dev);
+  if (ids.length > 200) return null;
+  const dev = {};
+  for (const id of ids) {
+    const x = d.dev[id];
+    if (!/^[a-z0-9]{8}$/.test(id) || !x || !int(x.n, 0, 1e9) || !int(x.d, -1e9, 1e9) || !int(x.g, 0, 1e9) || !int(x.w, 0, 1e9) || !int(x.r, 0, 1e9)) return null;
+    dev[id] = { n: x.n, d: x.d, g: x.g, w: x.w, r: x.r };
+  }
+  return { v: 1, best: d.best, dev };
 }
 const who = (request) => request.headers.get('CF-Connecting-IP') || 'anon';
 
@@ -90,6 +107,36 @@ export default {
           if (r.conflict) return json({ conflict: true, rev: r.rev, at: r.at, data: r.data }, 409);
           return json(r);
         }
+      }
+      if (p === '/api/hoola' && request.method === 'POST') {
+        const data = hoolaData(await body(request, MAX_SAVE));
+        if (!data) return json({ error: '저장할 내용이 이상해요' }, 400);
+        if (!(await limits(env).hit('hnew', who(request), 10))) return json({ error: '연동 코드를 너무 자주 만들었어요. 잠시 뒤에 다시 해 주세요' }, 429);
+        for (let i = 0; i < 3; i++) {
+          const code = newCode();
+          const r = await hoolaStub(env, code).create(data);
+          if (!r.error) return json({ code: fmtCode(code), rev: r.rev, at: r.at });
+        }
+        return json({ error: '코드를 만들지 못했어요. 다시 해 주세요' }, 500);
+      }
+      const hm = p.match(/^\/api\/hoola\/([A-Za-z0-9-]{12,16})$/);
+      if (hm && (request.method === 'GET' || request.method === 'POST')) {
+        const code = cleanCode(hm[1]);
+        if (!code) return json({ error: '연동 코드가 맞는지 확인해 주세요' }, 400);
+        const miss = async () => (await limits(env).hit('hmiss', who(request), 30))
+          ? json({ error: '그런 연동 코드가 없어요' }, 404)
+          : json({ error: '없는 코드를 너무 많이 넣었어요. 한 시간 뒤에 다시 해 주세요' }, 429);
+        if (request.method === 'GET') {
+          const r = await hoolaStub(env, code).read();
+          return r ? json({ code: fmtCode(code), ...r }) : miss();
+        }
+        const b = await body(request, MAX_SAVE);
+        const data = hoolaData(b);
+        if (!data) return json({ error: '저장할 내용이 이상해요' }, 400);
+        if (!(await limits(env).hit('hput', who(request), 1200))) return json({ error: '너무 자주 저장했어요' }, 429);
+        const r = await hoolaStub(env, code).write(data, b.baseRev);
+        if (r.missing) return miss();
+        return json(r, r.conflict ? 409 : 200);
       }
       if (p === '/api/rank' && request.method === 'GET') return json(await rankStub(env).board(url.searchParams.get('period') === 'week' ? 'week' : 'all'));
       if (p === '/api/stats') { const b = await rankStub(env).board(); return json({ starts: b.starts, clears: b.clears }); }
