@@ -3,11 +3,13 @@
  * - Inbox: 의견·고장 신고함, 관리 페이지 /admin
  * - Save: 계정 연동(연동 코드로 다른 기기에서 이어 하기)
  * - /api/hoola: 원탁 훌라(2juwon.github.io/hoola)의 '내 칩' 연동. 같은 Save를 쓰지만 이름을 'hoola:'로 갈라서 검 강화 기록과 섞이지 않음
+ * - /hoola/*: 원탁 훌라 온라인 방(HoolaRoom)·빠른 참가 목록(HoolaLobby)
  */
 import { Inbox, ADMIN_HTML } from './inbox.js';
 import { Rank } from './rank.js';
 import { Save, newCode, cleanCode, fmtCode, MAX_SAVE } from './save.js';
-export { Inbox, Rank, Save };
+import { HoolaRoom, HoolaLobby, hoolaRoutes } from './hoola/room.js';
+export { Inbox, Rank, Save, HoolaRoom, HoolaLobby };
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -108,6 +110,8 @@ export default {
           return json(r);
         }
       }
+      const hr = await hoolaRoutes(p, request, env, json, () => limits(env).hit('hroom', who(request), 40));
+      if (hr) return hr;
       if (p === '/api/hoola' && request.method === 'POST') {
         const data = hoolaData(await body(request, MAX_SAVE));
         if (!data) return json({ error: '저장할 내용이 이상해요' }, 400);

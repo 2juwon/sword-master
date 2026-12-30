@@ -19,6 +19,15 @@ class_name = "Inbox"
 name = "SAVE"
 class_name = "Save"
 
+# 원탁 훌라 온라인 방 (2juwon.github.io/hoola)
+[[durable_objects.bindings]]
+name = "HOOLA_ROOM"
+class_name = "HoolaRoom"
+
+[[durable_objects.bindings]]
+name = "HOOLA_LOBBY"
+class_name = "HoolaLobby"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Rank", "Inbox"]
@@ -26,3 +35,7 @@ new_sqlite_classes = ["Rank", "Inbox"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Save"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["HoolaRoom", "HoolaLobby"]
