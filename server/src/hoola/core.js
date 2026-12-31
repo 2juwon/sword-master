@@ -8,50 +8,57 @@
  */
 import { HE, AI } from './engine.js';
 
-export const LOCK = { battle: 1300, slow: 3000 };
+export const LOCK = { battle: 1300, classic: 0 }; // 정통은 다음 사람만 땡큐할 수 있어서 기다릴 필요가 없음
 export const HOLD = 300;
-export const DEAL_MS = 2300, NEXT_MS = 25000, SHOUT_MS = 8000, AWAY_MS = 700;
+export const DEAL_MS = 2300, NEXT_MS = 40000, AWAY_MS = 700, TALK_MS = 1500;
 export const BOT = { draw: [350, 1500], claim: [900, 2300], play: [700, 1500], more: [650, 1000] };
-const BOTS = ['곰 부장', '여우 과장', '부엉 차장', '토끼 대리', '너구리 사원'];
-export const DEF = { max: 4, rounds: 5, stake: 1, mode: 'battle', turnSec: 20, lv: 1, public: false };
-const PICK = { max: [2, 3, 4, 5], rounds: [5, 10, 99], stake: [1, 2, 5], mode: ['battle', 'slow'], turnSec: [15, 20, 30], lv: [0, 1, 2], public: [true, false] };
+const BOTS = ['레오', '루비', '보스', '맥스', '잭', '벨라', '로이', '탱크', '미스틱']; // 얼굴 번호 = 순서
+const SPD = [1.5, 1, 0.55]; // 컴퓨터 속도: 느리게, 보통, 빠르게
+export const DEF = { max: 4, mode: 'classic', turnSec: 30, fill: true, lv: 1, spd: 1, public: false };
+const PICK = { max: [2, 3, 4, 5], mode: ['classic', 'battle'], turnSec: [15, 30, 60], fill: [true, false], lv: [0, 1, 2], spd: [0, 1, 2], public: [true, false] };
 
 export function cleanName(s) {
   s = String(s || '').replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').replace(/\s+/g, ' ').trim();
-  return Array.from(s).slice(0, 6).join('') || '손님';
+  return Array.from(s).slice(0, 9).join('') || '손님';
 }
-const seat = (o) => ({ kind: 'empty', pid: null, name: '', away: false, tos: 0, ready: false, chips: 100, former: null, ...o });
-const clampChips = (n) => (Number.isFinite(+n) ? Math.max(0, Math.min(1e7, Math.floor(+n))) : 100);
+const seat = (o) => ({ kind: 'empty', pid: null, name: '', away: false, tos: 0, ready: false, chips: HE.START, face: 0, st: { n: 0, w: 0, s: 0, l: 0 }, former: null, ...o });
+const clampChips = (n) => (Number.isFinite(+n) ? Math.max(0, Math.min(1e7, Math.floor(+n))) : HE.START);
 
 export class Core {
   // env: { now(), rng(), online(pid) → 접속 중인지 }
-  constructor(env, room) { this.env = env; this.r = room || null; this.evs = []; }
+  constructor(env, room) { this.env = env; this.r = room || null; this.evs = []; this.V = HE.V; }
   between([a, b]) { return a + this.env.rng() * (b - a); }
 
   create(code, pub, sid) {
-    this.r = { v: 1, rv: HE.V, code, sid, host: null, status: 'waiting', set: { ...DEF, public: !!pub }, seats: Array.from({ length: DEF.max }, () => seat()), nets: {}, g: null, step: 0, todo: [], openAt: 0, turnEnd: 0, hold: null, shout: -1 };
+    this.r = { v: 1, rv: HE.V, code, sid, host: null, status: 'waiting', set: { ...DEF, public: !!pub }, seats: Array.from({ length: DEF.max }, () => seat()), dealer: 0, nets: {}, g: null, step: 0, todo: [], openAt: 0, turnEnd: 0, hold: null };
   }
   idx(pid) { return pid ? this.r.seats.findIndex((s) => s.pid === pid) : -1; }
   live(i) { const s = this.r.seats[i]; return s.kind === 'human' && !s.away && this.env.online(s.pid); }
   unique(name, i) {
     const used = new Set(this.r.seats.filter((s, k) => k !== i && s.kind !== 'empty').map((s) => s.name));
     if (!used.has(name)) return name;
-    for (let k = 2; ; k++) { const n = Array.from(name).slice(0, 5).join('') + k; if (!used.has(n)) return n; }
+    for (let k = 2; ; k++) { const n = Array.from(name).slice(0, 8).join('') + k; if (!used.has(n)) return n; }
   }
   fixHost() { const r = this.r; if (this.idx(r.host) >= 0 && this.env.online(r.host)) return; const s = r.seats.find((x) => x.kind === 'human' && this.env.online(x.pid)); if (s) r.host = s.pid; }
 
-  join(pid, name, chips) {
-    const r = this.r; let i = this.idx(pid); name = cleanName(name);
-    if (i >= 0) { const s = r.seats[i]; s.away = false; s.tos = 0; if (r.status === 'waiting') { s.name = this.unique(name, i); s.chips = clampChips(chips); } }
+  // 지금 앉은 사람들과 겹치지 않는 컴퓨터 하나. gone: 방금 떠난 컴퓨터
+  bot(o, gone = []) {
+    const r = this.r, used = new Set(r.seats.filter((s) => s.kind !== 'empty').map((s) => s.face)), names = new Set(r.seats.map((s) => s.name));
+    let k = [1, 2, 3, 4, 5, 6, 7, 8, 0].filter((i) => !used.has(i) && !gone.includes(i) && !names.has(BOTS[i])); if (!k.length) k = [1, 2, 3, 4, 5, 6, 7, 8].filter((i) => !names.has(BOTS[i]));
+    return seat({ kind: 'ai', name: BOTS[k[0]] || '컴퓨터', face: k[0] || 0, ...o });
+  }
+  join(pid, name, chips, face) {
+    const r = this.r; let i = this.idx(pid); name = cleanName(name); face = +face >= 0 && +face < 9 ? +face | 0 : 0;
+    if (i >= 0) { const s = r.seats[i]; s.away = false; s.tos = 0; if (r.status === 'waiting') { s.name = this.unique(name, i); s.chips = clampChips(chips); s.face = face; } }
     else if (r.status === 'waiting') {
       i = r.seats.findIndex((s) => s.kind === 'empty');
       if (i < 0) return { code: 'full', message: '방이 꽉 찼어요' };
-      r.seats[i] = seat({ kind: 'human', pid, name: this.unique(name, i), chips: clampChips(chips) });
+      r.seats[i] = seat({ kind: 'human', pid, name: this.unique(name, i), face, chips: clampChips(chips) });
     } else {
       i = r.seats.findIndex((s) => s.kind === 'ai' && s.former === pid);
       if (i < 0) i = r.seats.findIndex((s) => s.kind === 'ai');
       if (i < 0 || r.status !== 'playing') return { code: 'busy', message: '게임이 진행 중이고 빈자리가 없어요' };
-      r.seats[i] = seat({ kind: 'human', pid, name: this.unique(name, i), chips: r.g.chips[i] });
+      r.seats[i] = seat({ kind: 'human', pid, name: this.unique(name, i), face, chips: r.g.chips[i], st: r.seats[i].former === pid ? r.seats[i].st : undefined }); r.seats[i].st ||= { n: 0, w: 0, s: 0, l: 0 };
       this.ev({ t: 'sit', p: i });
     }
     this.fixHost(); this.plan();
@@ -60,7 +67,7 @@ export class Core {
   leave(pid) {
     const r = this.r, i = this.idx(pid); if (i < 0) return;
     if (r.status === 'waiting') r.seats[i] = seat();
-    else r.seats[i] = seat({ kind: 'ai', name: BOTS.find((n) => !r.seats.some((s) => s.name === n)) || '컴퓨터', former: pid });
+    else { const { st, chips } = r.seats[i]; r.seats[i] = seat(); r.seats[i] = this.bot({ former: pid, st, chips }); }
     if (r.host === pid) { r.host = null; this.fixHost(); }
     this.plan();
   }
@@ -75,36 +82,38 @@ export class Core {
   }
   start(pid) {
     const r = this.r; if (r.host !== pid) return '방장만 시작할 수 있어요'; if (r.status !== 'waiting') return;
-    const names = BOTS.filter((n) => !r.seats.some((s) => s.name === n));
-    r.seats = r.seats.map((s) => (s.kind === 'human' ? { ...s, ready: false, away: false, tos: 0, chips: s.chips < 1 ? 100 : s.chips } : seat({ kind: 'ai', name: names.shift() })));
-    r.status = 'playing'; const chips = r.seats.map((s) => s.chips);
-    this.deal({ chips, base: [...chips], dealer: this.env.rng() * r.seats.length | 0, round: 1 });
+    if (!r.set.fill) { if (r.seats.filter((s) => s.kind === 'human').length < 2) return '친구가 들어오거나 빈자리 AI를 켜면 시작할 수 있어요'; r.seats = r.seats.filter((s) => s.kind === 'human'); }
+    r.seats.forEach((s, i) => { if (s.kind === 'human') Object.assign(s, { ready: false, away: false, tos: 0 }); else r.seats[i] = this.bot(); });
+    r.status = 'playing'; this.deal(this.idx(pid), 1); // 첫 판은 방장부터
   }
-  deal(o) {
-    const r = this.r; r.seats.forEach((s) => { s.ready = false; });
-    r.g = HE.deal({ n: r.seats.length, chips: o.chips, stake: r.set.stake, dealer: o.dealer, round: o.round }, this.env.rng); r.g.base = o.base;
-    this.ev({ t: 'deal' }); this.enter(DEAL_MS);
+  // 100칩이 안 되는 사람은 새로 채워 주고, 컴퓨터는 다른 컴퓨터로 바뀜
+  deal(dealer, round) {
+    const r = this.r, gone = r.seats.map((s) => s.face); this.ev({ t: 'deal' });
+    r.seats.forEach((s, i) => {
+      s.ready = false; if (s.chips >= HE.ANTE) return;
+      if (s.kind === 'human') { r.nets[s.pid] = (r.nets[s.pid] || 0) + HE.START - s.chips; s.chips = HE.START; this.ev({ t: 'fill', p: i }); } else { r.seats[i] = this.bot({}, gone); gone.push(r.seats[i].face); this.ev({ t: 'sit', p: i }); }
+    });
+    r.g = HE.deal({ n: r.seats.length, chips: r.seats.map((s) => s.chips), dealer, round, mode: r.set.mode }, this.env.rng);
+    this.enter(DEAL_MS);
   }
-  next() { const g = this.r.g; this.deal({ chips: g.chips, base: g.base, dealer: g.res.win, round: g.round + 1 }); }
-  again(pid) {
-    const r = this.r; if (r.host !== pid || r.status !== 'ended') return;
-    const people = r.seats.filter((s) => s.kind === 'human' && this.env.online(s.pid)).map((s) => seat({ kind: 'human', pid: s.pid, name: s.name, chips: s.chips }));
-    r.seats = people.concat(Array.from({ length: Math.max(0, r.set.max - people.length) }, () => seat())); r.status = 'waiting'; r.g = null; r.todo = [];
+  next() { const g = this.r.g; this.deal(g.res.win, g.round + 1); }
+  talk(pid, k) {
+    const r = this.r, i = this.idx(pid), now = this.env.now(); if (i < 0 || !(k >= 0 && k < 6)) return false; const s = r.seats[i];
+    if (now - (s.talk || 0) < TALK_MS) return false; s.talk = now; this.ev({ t: 'talk', p: i, k: k | 0 }); return true;
   }
 
   ev(e) { this.evs.push(e); }
   // 새 국면에 들어감: 언제부터 뽑을 수 있는지와 제한 시간
   enter(extra = 0) {
-    const r = this.r, g = r.g, now = this.env.now(); r.step++; r.hold = null; r.shout = -1;
-    if (g.phase === 'claim') { r.openAt = now + extra + LOCK[r.set.mode]; r.turnEnd = r.openAt + r.set.turnSec * 1000; } else { r.openAt = 0; r.turnEnd = now + r.set.turnSec * 1000; }
+    const r = this.r, g = r.g, now = this.env.now(); r.step++; r.hold = null;
+    r.openAt = g.phase === 'claim' ? now + extra + LOCK[r.set.mode] : 0; r.turnEnd = (r.openAt || now + extra) + r.set.turnSec * 1000;
     if (g.phase === 'end') this.ended();
     r.todo = []; this.plan(extra);
   }
   ended() {
-    const r = this.r, g = r.g, n = g.n;
-    g.res.rows.forEach((x) => { const s = r.seats[x.p]; if (s.kind === 'human') r.nets[s.pid] = (r.nets[s.pid] || 0) + x.delta; s.chips = g.chips[x.p]; s.ready = false; });
-    if (g.chips.some((c) => c <= 0) || r.set.rounds < 99 && g.round >= r.set.rounds) r.status = 'ended';
-    r.turnEnd = r.status === 'ended' ? 0 : this.env.now() + NEXT_MS; void n;
+    const r = this.r, g = r.g;
+    g.res.rows.forEach((x) => { const s = r.seats[x.p]; if (s.kind === 'human') r.nets[s.pid] = (r.nets[s.pid] || 0) + x.delta; s.chips = g.chips[x.p]; s.ready = false; s.st.n++; s.st.w += x.p === g.res.win ? 1 : 0; s.st.s += x.delta; s.st.l = x.delta; });
+    r.turnEnd = this.env.now() + NEXT_MS;
   }
   // 지금 국면에서 앞으로 일어날 일 예약 (이미 있는 예약은 그대로 두어 시간이 늘어나지 않게)
   plan(extra = 0) {
@@ -113,20 +122,21 @@ export class Core {
     const drop = (k, s) => { r.todo = r.todo.filter((t) => !(t.k === k && (s == null || t.s === s))); };
     if (r.status !== 'playing') { r.todo = []; return; }
     if (g.phase === 'end') { add('next', r.turnEnd); return; }
+    const sp = SPD[r.set.spd], fair = r.set.mode === 'battle' ? 1 : sp;
     if (g.phase === 'claim') {
-      if (r.shout >= 0) return;
       for (let p = 0; p < g.n; p++) {
         if (this.live(p)) { drop('botClaim', p); continue; }
         if (has('botClaim', p) || r.botDone === r.step + ':' + p) continue;
         const ids = HE.claimOpts(g, p).length ? AI.claim(g, p, this.lv(p), this.env.rng) : null;
-        if (ids) add('botClaim', now + extra + this.between(BOT.claim), p, { ids });
+        if (ids) add('botClaim', now + extra + this.between(BOT.claim) * fair, p, { ids });
       }
     }
     const t = g.turn;
+    if (g.phase === 'claim' && g.mode !== 'battle' && has('botClaim', t)) return; // 정통: 땡큐하기로 한 컴퓨터는 뽑지 않음
     if (this.live(t)) { drop('bot', t); add('timeout', r.turnEnd, t); } else {
       drop('timeout', t);
       const wait = r.seats[t].kind === 'human' ? AWAY_MS : 0;
-      add('bot', (g.phase === 'claim' ? Math.max(now, r.openAt) + this.between(BOT.draw) : now + this.between(g.fast ? BOT.more : BOT.play)) + wait, t);
+      add('bot', (g.phase === 'claim' ? Math.max(now, r.openAt) + this.between(BOT.draw) * fair : now + extra + this.between(g.fast ? BOT.more : BOT.play) * sp) + wait, t);
     }
     if (r.hold) add('commit', r.hold.at, t);
   }
@@ -142,21 +152,20 @@ export class Core {
     const s = r.seats[p]; s.tos = 0; if (s.away) { s.away = false; this.plan(); }
     const ints = (x, n) => (Array.isArray(x) && x.length <= n && x.every((c) => Number.isInteger(c)) ? x : null);
     if (a.t === 'claim') {
-      if (g.phase !== 'claim' || a.step !== r.step || r.shout >= 0 && r.shout !== p) return { late: true };
-      const o = HE.claimOpts(g, p); if (!o.length) return { m: '땡큐할 수 없는 카드예요' };
-      const ids = ints(a.ids, 13), pick = ids && o.find((x) => x.length === ids.length && x.every((c) => ids.includes(c)));
-      if (!pick && o.length > 1) { if (r.shout < 0) { r.shout = p; r.hold = null; r.todo = [{ k: 'shout', at: this.env.now() + SHOUT_MS, s: p }]; this.ev({ t: 'shout', p }); } return {}; }
-      this.apply({ t: 'claim', p, ids: pick || o[0] }); return {};
+      if (g.phase !== 'claim' || a.step !== r.step) return { late: true };
+      const o = HE.claimOpts(g, p), ids = ints(a.ids, 2), pick = ids && o.find((x) => x.every((c) => ids.includes(c)));
+      if (!pick) return { m: '땡큐할 수 없는 카드예요' };
+      this.apply({ t: 'claim', p, ids: pick }); return {};
     }
     if (a.step !== r.step) return { late: true }; // 그 사이 판이 움직였음: 조용히 무시하고 새 상태만 다시 보냄
     if (g.turn !== p) return { m: '아직 내 차례가 아니에요' };
     if (a.t === 'draw' || a.t === 'call') {
       if (g.phase === 'claim') {
-        if (r.shout >= 0) return {};
         if (a.t === 'call' && !HE.special({ ...g, phase: 'draw' }, p)) return { m: '지금은 외칠 수 없어요' };
-        if (!r.hold) { r.hold = { t: a.t, at: Math.max(this.env.now(), r.openAt) + HOLD }; r.todo = r.todo.filter((t) => t.k !== 'timeout'); this.plan(); }
+        if (!r.hold) { r.hold = { t: a.t, at: Math.max(this.env.now(), r.openAt) + (r.set.mode === 'battle' ? HOLD : 0) }; r.todo = r.todo.filter((t) => t.k !== 'timeout'); this.plan(); }
         return {};
       }
+      if (a.t === 'draw' && g.phase === 'draw') { this.drawNow(p, 'draw'); return {}; }
       if (a.t === 'call' && HE.special(g, p)) { const k = HE.special(g, p); this.apply({ t: 'call', p }, { t: 'call', p, k }); return {}; }
       return { m: '지금은 할 수 없어요' };
     }
@@ -170,8 +179,7 @@ export class Core {
     return {};
   }
   drawNow(p, kind) {
-    const g = this.r.g; HE.apply(g, { t: 'pass' });
-    if (g.phase === 'end') { this.ev({ t: 'dry', p }); return this.enter(); }
+    const g = this.r.g; if (g.phase === 'claim') HE.apply(g, { t: 'pass' });
     if (kind === 'call') { const k = HE.special(g, p); if (k) return this.apply({ t: 'call', p }, { t: 'call', p, k }); }
     const c = g.stock.at(-1); this.apply({ t: 'draw', p }, { t: 'draw', p, c });
   }
@@ -179,7 +187,7 @@ export class Core {
 
   // 모두 나가 멈췄던 방에 누가 돌아오면 지금 국면을 처음부터 다시 셈
   resume() {
-    const r = this.r, g = r.g, now = this.env.now(); if (!g || r.status !== 'playing') return; r.todo = []; r.hold = null; r.shout = -1; r.step++;
+    const r = this.r, g = r.g, now = this.env.now(); if (!g || r.status !== 'playing') return; r.todo = []; r.hold = null; r.step++;
     if (g.phase === 'claim') r.openAt = now + LOCK[r.set.mode]; r.turnEnd = (g.phase === 'claim' ? r.openAt : now) + (g.phase === 'end' ? NEXT_MS : r.set.turnSec * 1000); this.plan();
   }
 
@@ -191,16 +199,15 @@ export class Core {
     r.todo = r.todo.filter((x) => x !== t); const g = r.g, p = t.s;
     if (t.k === 'next') { this.next(); return true; }
     if (t.k === 'commit') { const h = r.hold; r.hold = null; this.drawNow(p, h ? h.t : 'draw'); return true; }
-    if (t.k === 'shout') { const ids = AI.claim(g, p, 2, this.env.rng); this.apply({ t: 'claim', p, ids }); return true; }
     if (t.k === 'botClaim') { r.botDone = r.step + ':' + p; this.apply({ t: 'claim', p, ids: t.ids }); return true; }
     if (t.k === 'timeout') {
       const s = r.seats[p]; s.tos++; if (s.tos >= 2) s.away = true;
-      if (g.phase === 'claim') this.drawNow(p, 'draw');
+      if (g.phase !== 'play') this.drawNow(p, 'draw');
       else { const cv = AI.cover(g.hands[p]), h = cv.rest.length ? cv.rest : g.hands[p], c = [...h].sort((x, y) => (HE.rank(x) === 7) - (HE.rank(y) === 7) || HE.rank(y) - HE.rank(x))[0]; this.apply({ t: 'discard', p, c }); }
       return true;
     }
     if (t.k === 'bot') {
-      if (g.phase === 'claim') { const a = AI.act({ ...g, phase: 'draw' }, p, this.lv(p), this.env.rng); this.drawNow(p, a.t); } else { const a = AI.act(g, p, this.lv(p), this.env.rng); this.apply(a, a.t === 'call' ? { ...a, k: HE.special(g, p) } : a); }
+      if (g.phase !== 'play') { const a = AI.act({ ...g, phase: 'draw' }, p, this.lv(p), this.env.rng); this.drawNow(p, a.t); } else { const a = AI.act(g, p, this.lv(p), this.env.rng); this.apply(a, a.t === 'call' ? { ...a, k: HE.special(g, p) } : a); }
       return true;
     }
     return true;
@@ -210,13 +217,13 @@ export class Core {
   view(me, evs) {
     const r = this.r, g = r.g, now = this.env.now(), n = r.seats.length, rot = (i) => (i < 0 ? i : (i - Math.max(0, me) + n) % n), turnArr = (a) => a.map((_, i) => a[(i + Math.max(0, me)) % n]);
     const room = { code: r.code, sid: r.sid, rv: r.rv, status: r.status, set: r.set, host: rot(this.idx(r.host)), me, net: me >= 0 ? r.nets[r.seats[me].pid] || 0 : 0,
-      seats: turnArr(r.seats).map((s) => ({ kind: s.kind, name: s.name, away: s.kind === 'human' && (s.away || !this.env.online(s.pid)), ready: s.ready, chips: s.chips })) };
+      seats: turnArr(r.seats).map((s) => ({ kind: s.kind, name: s.name, away: s.kind === 'human' && (s.away || !this.env.online(s.pid)), ready: s.ready, chips: s.chips, face: s.face, st: s.st })) };
     if (!g || me < 0) return { room, g: null, step: r.step, ev: [] };
     const end = g.phase === 'end';
-    const v = { n, chips: turnArr(g.chips), base: turnArr(g.base), stake: g.stake, round: g.round, hands: turnArr(g.hands).map((h, i) => (i === 0 || end ? h : h.length)), disc: g.disc.slice(-3), seen: g.disc, stock: g.stock.length,
-      melds: g.melds.map((m) => ({ id: m.id, o: rot(m.o), cs: m.cs })), reg: turnArr(g.reg), turns: turnArr(g.turns), turn: rot(g.turn), phase: g.phase, from: rot(g.from), fresh: g.fresh, claimed: g.claimed, mid: g.mid,
-      res: end ? { ...g.res, win: rot(g.res.win), by: rot(g.res.by), bak: rot(g.res.bak), rows: turnArr(g.res.rows).map((x, i) => ({ ...x, p: i })) } : null };
+    const v = { n, mode: g.mode, chips: turnArr(g.chips), pot: g.pot, dealer: rot(g.dealer), round: g.round, hands: turnArr(g.hands).map((h, i) => (i === 0 || end ? h : h.length)), disc: g.disc.slice(-3), seen: g.disc, stock: g.stock.length,
+      melds: g.melds.map((m) => ({ id: m.id, o: rot(m.o), cs: m.cs })), reg: turnArr(g.reg), turn: rot(g.turn), phase: g.phase, from: rot(g.from), fresh: g.fresh, other: g.other, claimed: g.claimed, mid: g.mid,
+      res: end ? { ...g.res, win: rot(g.res.win), by: rot(g.res.by), last: rot(g.res.last), ord: g.res.ord.map(rot), rows: turnArr(g.res.rows).map((x, i) => ({ ...x, p: i })) } : null };
     const e = evs.map((x) => { const y = { ...x, p: x.p == null ? null : rot(x.p) }; if (x.t === 'draw' && x.p !== me) y.c = -1; return y; });
-    return { room, g: v, step: r.step, ev: e, open: r.openAt ? Math.max(0, r.openAt - now) : 0, left: r.turnEnd ? Math.max(0, r.turnEnd - now) : 0, shout: rot(r.shout), held: !!r.hold && g.turn === me };
+    return { room, g: v, step: r.step, ev: e, open: r.openAt ? Math.max(0, r.openAt - now) : 0, left: r.turnEnd ? Math.max(0, r.turnEnd - now) : 0, held: !!r.hold && g.turn === me };
   }
 }

@@ -5,7 +5,7 @@ import { Core } from './core.js';
 const EMPTY_MS = 30 * 60 * 1000;
 const rand32 = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const rng = () => rand32() / 4294967296;
-const newCode = () => String(100000 + (rand32() % 900000));
+const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ', newCode = () => Array.from({ length: 6 }, () => ABC[rand32() % 24]).join('');
 const lobby = (env) => env.HOOLA_LOBBY.get(env.HOOLA_LOBBY.idFromName('main'));
 const roomOf = (env, code) => env.HOOLA_ROOM.get(env.HOOLA_ROOM.idFromName(code));
 
@@ -15,7 +15,7 @@ export class HoolaRoom extends DurableObject {
     this.out = null; this.timer = 0;
     this.core = new Core({ now: () => Date.now(), rng, online: (pid) => this.isOn(pid) }, null);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    ctx.blockConcurrencyWhile(async () => { this.core.r = (await ctx.storage.get('room')) || null; });
+    ctx.blockConcurrencyWhile(async () => { this.core.r = (await ctx.storage.get('room')) || null; if (this.core.r && this.core.r.rv !== this.core.V) this.core.r = null; /* 규칙이 바뀌기 전 방은 버림 */ });
   }
   pidOf(ws) { try { return (ws.deserializeAttachment() || {}).pid || null; } catch (e) { return null; } }
   socks() { return this.ctx.getWebSockets().filter((w) => w.readyState === 1 && w !== this.out); }
@@ -33,7 +33,7 @@ export class HoolaRoom extends DurableObject {
     if (!r) return fail('no_room', '없는 방이에요. 방 번호를 확인해 주세요');
     const alone = !this.anyone();
     ws.serializeAttachment({ pid });
-    const j = this.core.join(pid, u.searchParams.get('name'), u.searchParams.get('chips'));
+    const j = this.core.join(pid, u.searchParams.get('name'), u.searchParams.get('chips'), u.searchParams.get('face'));
     if (!j.ok) return fail(j.code, j.message);
     if (alone) this.core.resume();
     await this.flush(true);
@@ -50,7 +50,8 @@ export class HoolaRoom extends DurableObject {
       else if (m.t === 'ready') { if (c.ready(pid) === false) return; }
       else if (m.t === 'start') { res = c.start(pid); lob = true; if (res) return say({ t: 'say', m: res }); }
       else if (m.t === 'settings') { res = c.settings(pid, m.s); lob = true; if (res) say({ t: 'say', m: res }); }
-      else if (m.t === 'again') { c.again(pid); lob = true; }
+      else if (m.t === 'talk') { if (!c.talk(pid, m.k)) return; }
+      else if (m.t === 'me') { if (r.status !== 'waiting') return; c.join(pid, m.name, r.seats[c.idx(pid)].chips, m.face); }
       else if (m.t === 'chips') { const s = r.seats[c.idx(pid)]; if (r.status !== 'waiting') return; const n = Math.floor(+m.n); if (!(n >= 0 && n <= 1e7) || s.chips === n) return; s.chips = n; }
       else if (m.t === 'leave') { this.out = ws; c.leave(pid); try { ws.close(1000, 'left'); } catch (e) { /* 이미 닫힘 */ } lob = true; }
       else return;
@@ -100,7 +101,7 @@ export async function hoolaRoutes(p, request, env, json, allow) {
     if (p === '/hoola/quick') return json(await lobby(env).quick());
     const code = await make(env, false); return code ? json({ code }) : json({ error: '방을 만들지 못했어요' }, 500);
   }
-  const m = p.match(/^\/hoola\/ws\/(\d{6})$/);
+  const m = p.match(/^\/hoola\/ws\/([A-Z0-9]{6})$/);
   if (m) return request.headers.get('Upgrade') === 'websocket' ? roomOf(env, m[1]).fetch(request) : json({ error: 'websocket only' }, 426);
   return null;
 }
