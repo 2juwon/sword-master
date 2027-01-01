@@ -14,8 +14,8 @@ export const DEAL_MS = 2300, NEXT_MS = 40000, AWAY_MS = 700, TALK_MS = 1500;
 export const BOT = { draw: [350, 1500], claim: [900, 2300], play: [700, 1500], more: [650, 1000] };
 const BOTS = ['레오', '루비', '보스', '맥스', '잭', '벨라', '로이', '탱크', '미스틱']; // 얼굴 번호 = 순서
 const SPD = [1.5, 1, 0.55]; // 컴퓨터 속도: 느리게, 보통, 빠르게
-export const DEF = { max: 4, mode: 'classic', turnSec: 30, fill: true, lv: 1, spd: 1, public: false };
-const PICK = { max: [2, 3, 4, 5], mode: ['classic', 'battle'], turnSec: [15, 30, 60], fill: [true, false], lv: [0, 1, 2], spd: [0, 1, 2], public: [true, false] };
+export const DEF = { max: 4, ante: 100, mode: 'classic', turnSec: 30, fill: true, lv: 1, spd: 1, public: false };
+const PICK = { ante: HE.ANTES, max: [2, 3, 4, 5], mode: ['classic', 'battle'], turnSec: [15, 30, 60], fill: [true, false], lv: [0, 1, 2], spd: [0, 1, 2], public: [true, false] };
 
 export function cleanName(s) {
   s = String(s || '').replace(/[\u0000-\u001f\u007f<>&"'`]/g, '').replace(/\s+/g, ' ').trim();
@@ -74,7 +74,8 @@ export class Core {
   dropped(pid) { const r = this.r, i = this.idx(pid); if (i < 0) return; if (r.status === 'waiting') r.seats[i] = seat(); this.fixHost(); this.plan(); }
 
   settings(pid, s) {
-    const r = this.r; if (r.host !== pid || r.status !== 'waiting' || !s) return '방장만 바꿀 수 있어요';
+    const r = this.r; if (r.host === pid && r.status === 'playing' && s && PICK.ante.includes(s.ante)) { r.set = { ...r.set, ante: s.ante }; return; } // 판당 칩은 게임 중에도: 다음 판부터
+    if (r.host !== pid || r.status !== 'waiting' || !s) return '방장만 바꿀 수 있어요';
     const n = { ...r.set }; for (const k in PICK) if (PICK[k].includes(s[k])) n[k] = s[k];
     const people = r.seats.filter((x) => x.kind === 'human');
     if (n.max < people.length) return '지금 있는 사람보다 적게 줄일 수 없어요';
@@ -86,14 +87,14 @@ export class Core {
     r.seats.forEach((s, i) => { if (s.kind === 'human') Object.assign(s, { ready: false, away: false, tos: 0 }); else r.seats[i] = this.bot(); });
     r.status = 'playing'; this.deal(this.idx(pid), 1); // 첫 판은 방장부터
   }
-  // 100칩이 안 되는 사람은 새로 채워 주고, 컴퓨터는 다른 컴퓨터로 바뀜
+  // 판당 칩이 모자라는 사람은 새로 채워 주고, 컴퓨터는 다른 컴퓨터로 바뀜
   deal(dealer, round) {
     const r = this.r, gone = r.seats.map((s) => s.face); this.ev({ t: 'deal' });
     r.seats.forEach((s, i) => {
-      s.ready = false; if (s.chips >= HE.ANTE) return;
+      s.ready = false; if (s.chips >= r.set.ante) return;
       if (s.kind === 'human') { r.nets[s.pid] = (r.nets[s.pid] || 0) + HE.START - s.chips; s.chips = HE.START; this.ev({ t: 'fill', p: i }); } else { r.seats[i] = this.bot({}, gone); gone.push(r.seats[i].face); this.ev({ t: 'sit', p: i }); }
     });
-    r.g = HE.deal({ n: r.seats.length, chips: r.seats.map((s) => s.chips), dealer, round, mode: r.set.mode }, this.env.rng);
+    r.g = HE.deal({ n: r.seats.length, chips: r.seats.map((s) => s.chips), dealer, round, mode: r.set.mode, ante: r.set.ante }, this.env.rng);
     this.enter(DEAL_MS);
   }
   next() { const g = this.r.g; this.deal(g.res.win, g.round + 1); }
@@ -220,7 +221,7 @@ export class Core {
       seats: turnArr(r.seats).map((s) => ({ kind: s.kind, name: s.name, away: s.kind === 'human' && (s.away || !this.env.online(s.pid)), ready: s.ready, chips: s.chips, face: s.face, st: s.st })) };
     if (!g || me < 0) return { room, g: null, step: r.step, ev: [] };
     const end = g.phase === 'end';
-    const v = { n, mode: g.mode, chips: turnArr(g.chips), pot: g.pot, dealer: rot(g.dealer), round: g.round, hands: turnArr(g.hands).map((h, i) => (i === 0 || end ? h : h.length)), disc: g.disc.slice(-3), seen: g.disc, stock: g.stock.length,
+    const v = { n, mode: g.mode, ante: g.ante, chips: turnArr(g.chips), pot: g.pot, dealer: rot(g.dealer), round: g.round, hands: turnArr(g.hands).map((h, i) => (i === 0 || end ? h : h.length)), disc: g.disc.slice(-3), seen: g.disc, stock: g.stock.length,
       melds: g.melds.map((m) => ({ id: m.id, o: rot(m.o), cs: m.cs })), reg: turnArr(g.reg), turn: rot(g.turn), phase: g.phase, from: rot(g.from), fresh: g.fresh, other: g.other, claimed: g.claimed, mid: g.mid,
       res: end ? { ...g.res, win: rot(g.res.win), by: rot(g.res.by), last: rot(g.res.last), ord: g.res.ord.map(rot), rows: turnArr(g.res.rows).map((x, i) => ({ ...x, p: i })) } : null };
     const e = evs.map((x) => { const y = { ...x, p: x.p == null ? null : rot(x.p) }; if (x.t === 'draw' && x.p !== me) y.c = -1; return y; });

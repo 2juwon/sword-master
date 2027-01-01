@@ -2,7 +2,7 @@
 /* eslint-disable */
 /* 규칙 엔진: 화면과 무관한 JSON 상태 + apply */
 const HE=(()=>{
-const ANTE=100,PER=10,START=10000;
+const ANTE=100,START=10000,ANTES=[50,100,200,500,1000]; // 판마다 내는 칩. 손패 1점은 그 10분의 1
 const rank=c=>c%13+1,suit=c=>c/13|0,pt=c=>rank(c)===7?14:rank(c),sum=h=>h.reduce((a,c)=>a+pt(c),0),raw=h=>h.reduce((a,c)=>a+rank(c),0);
 const same=cs=>cs.every(c=>rank(c)===rank(cs[0]));
 function runOrder(cs){ // 이어진 순서로 돌려줌(K-A-2도 이어짐), 아니면 null
@@ -26,12 +26,13 @@ function special(s,p){ // 카드를 받기 전에 외칠 수 있는 것
   if(s.reg[p])return sum(h)<=limit(s.n)?'stop':null;
   if(h.length!==7)return null;
   return h.filter(c=>rank(c)===7).length===4?'four':runOrder(h)?'run':sum(h)<=15?'low':raw(h)>=80?'high':null}
-function deal(o,rng=Math.random){ // o:{n,chips,dealer,round,mode}
+function deal(o,rng=Math.random){ // o:{n,chips,dealer,round,mode,ante}
   const d=Array.from({length:52},(_,i)=>i);for(let i=51;i>0;i--){const j=rng()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}
   const hands=Array.from({length:o.n},()=>d.splice(0,7));
-  return{n:o.n,mode:o.mode||'classic',chips:o.chips.map(c=>c-ANTE),pot:ANTE*o.n,round:o.round,dealer:o.dealer,hands,disc:[],stock:d,melds:[],mid:1,
+  const ante=ANTES.includes(o.ante)?o.ante:ANTE;
+  return{n:o.n,mode:o.mode||'classic',ante,chips:o.chips.map(c=>c-ante),pot:ante*o.n,had:Array(o.n).fill(false),round:o.round,dealer:o.dealer,hands,disc:[],stock:d,melds:[],mid:1,
     reg:Array(o.n).fill(false),turn:o.dealer,phase:'draw',from:-1,fresh:true,other:false,claimed:false,res:null}}
-function begin(s,p){s.turn=p;s.phase='play';s.fresh=!s.reg[p];s.other=false}
+function begin(s,p){s.had[p]=true;s.turn=p;s.phase='play';s.fresh=!s.reg[p];s.other=false}
 function finish(s,kind,win,by=win){
   const pts=s.hands.map(sum),all=pts.map((_,p)=>p);let last=-1,perfect=false;
   const cmp=(a,b)=>(kind==='dry'?0:s.reg[b]-s.reg[a])||pts[a]-pts[b]||s.hands[a].length-s.hands[b].length||a-b;
@@ -39,10 +40,17 @@ function finish(s,kind,win,by=win){
   if(kind==='dry')win=all.sort(cmp)[0];
   if((kind==='hoola'||kind==='out')&&s.claimed)last=s.from;
   if(kind==='hoola')perfect=!s.other;if(kind==='high')pts[win]=raw(s.hands[win]);
-  const ord=[win,...all.filter(p=>p!==win&&p!==last).sort(cmp),...(last>=0?[last]:[])];let pot=s.pot;
-  const rows=all.map(p=>p).sort((a,b)=>a-b).map(p=>{if(p===win)return{p,pts:pts[p],mul:1,extra:0,delta:0,rank:1};
-    const mul=perfect?3:kind==='hoola'||p===last?2:1,extra=Math.min(pts[p]*PER*mul,s.chips[p]);s.chips[p]-=extra;pot+=extra;return{p,pts:pts[p],mul,extra,delta:-ANTE-extra,rank:ord.indexOf(p)+1}});
-  rows[win].delta=pot-ANTE;s.chips[win]+=pot;
+  const A=s.ante,ord=[win,...all.filter(p=>p!==win&&p!==last).sort(cmp),...(last>=0?[last]:[])];let pot=s.pot;
+  // 추가 칩 = 남은 점수 × (판당 칩의 10분의 1) × 배수. 배수는 모두 곱함: 7을 든 장수만큼 2배씩, 미등록 2배(둘 다 차례가 한 번이라도 왔던 사람만), 훌라 2배·퍼펙트 3배
+  const big=perfect?3:kind==='hoola'?2:1,rows=all.map(p=>p).sort((a,b)=>a-b).map(p=>{const r={p,pts:pts[p],mul:1,sv:0,un:false,big:1,owe:0,extra:0,back:0,delta:0,rank:ord.indexOf(p)+1};
+    if(p!==win){if(s.had[p]){r.sv=s.hands[p].filter(c=>rank(c)===7).length;r.un=!s.reg[p]}r.big=big;r.mul=2**r.sv*(r.un?2:1)*big;r.owe=pts[p]*A/10*r.mul}return r});
+  const pay=(r,x)=>{r.extra=Math.min(x,s.chips[r.p]);s.chips[r.p]-=r.extra;pot+=r.extra;r.delta=-A-r.extra};
+  if(last>=0){ // 땡큐박·스톱박: 꼴찌가 모두의 몫을 혼자 내고 나머지는 판돈까지 돌려받음. 둘이 할 때는 대신 낼 사람이 없으니 2배
+    const o=rows.filter(r=>r.p!==win&&r.p!==last),L=rows[last];if(!o.length){L.mul*=2;L.owe*=2;L.two=true}
+    for(const r of o){r.back=A;s.chips[r.p]+=A;pot-=A}
+    pay(L,L.owe+o.reduce((a,r)=>a+r.owe+A,0))}
+  else for(const r of rows)if(r.p!==win)pay(r,r.owe);
+  rows[win].delta=pot-A;s.chips[win]+=pot;
   s.phase='end';s.res={kind,win,by,last,perfect,pot,ord,rows}}
 function chk(s,p){if(!s.hands[p].length){finish(s,s.fresh?'hoola':'out',p);return true}}
 const take=(s,p,ids)=>{const h=s.hands[p];if(new Set(ids).size!==ids.length||!ids.every(c=>h.includes(c)))throw Error('없는 카드');s.hands[p]=h.filter(c=>!ids.includes(c))};
@@ -61,7 +69,7 @@ function apply(s,a){const p=a.p;
   else throw Error('?');
   return s}
 const targets=(s,p,c)=>s.reg[p]?s.melds.filter(m=>ext(m.cs,c)):[];
-return{V:2,ANTE,PER,START,rank,suit,pt,sum,order,subsets,claimOpts,claimers,limit,special,deal,apply,targets}})();
+return{V:3,ANTE,ANTES,START,rank,suit,pt,sum,order,subsets,claimOpts,claimers,limit,special,deal,apply,targets}})();
 /* 컴퓨터: 자기 손패와 공개된 카드만 봄. lv 0 입문 1 보통 2 고수 */
 const AI=(()=>{
 const{rank,suit,pt,sum,order,subsets}=HE;
