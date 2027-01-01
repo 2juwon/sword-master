@@ -36,7 +36,7 @@ function begin(s,p){s.had[p]=true;s.turn=p;s.phase='play';s.fresh=!s.reg[p];s.ot
 function finish(s,kind,win,by=win){
   const pts=s.hands.map(sum),all=pts.map((_,p)=>p);let last=-1,perfect=false;
   const cmp=(a,b)=>(kind==='dry'?0:s.reg[b]-s.reg[a])||pts[a]-pts[b]||s.hands[a].length-s.hands[b].length||a-b;
-  if(kind==='stop'){const lower=all.filter(p=>p!==by&&s.reg[p]&&pts[p]<pts[by]).sort(cmp);if(lower.length){kind='stopbak';win=lower[0];last=by}}
+  if(kind==='stop'){const lower=all.filter(p=>p!==by&&s.reg[p]&&pts[p]<=pts[by]).sort(cmp);if(lower.length){kind='stopbak';win=lower[0];last=by}}
   if(kind==='dry')win=all.sort(cmp)[0];
   if((kind==='hoola'||kind==='out')&&s.claimed)last=s.from;
   if(kind==='hoola')perfect=!s.other;if(kind==='high')pts[win]=raw(s.hands[win]);
@@ -69,7 +69,7 @@ function apply(s,a){const p=a.p;
   else throw Error('?');
   return s}
 const targets=(s,p,c)=>s.reg[p]?s.melds.filter(m=>ext(m.cs,c)):[];
-return{V:3,ANTE,ANTES,START,rank,suit,pt,sum,order,subsets,claimOpts,claimers,limit,special,deal,apply,targets}})();
+return{V:4,ANTE,ANTES,START,rank,suit,pt,sum,order,subsets,claimOpts,claimers,limit,special,deal,apply,targets}})();
 /* 컴퓨터: 자기 손패와 공개된 카드만 봄. lv 0 입문 1 보통 2 고수 */
 const AI=(()=>{
 const{rank,suit,pt,sum,order,subsets}=HE;
@@ -94,7 +94,7 @@ function drop(s,p,lv,from,R){const h=s.hands[p],seen=new Set([...h,...s.disc,...
 function act(s,p,lv,R=Math.random){const h=s.hands[p];
   if(s.phase==='draw'){const k=HE.special(s,p);if(k&&k!=='stop')return{t:'call',p};
     // 스톱: 등록한 사람 중 나보다 낮을 만한 사람이 없을 때만
-    if(k==='stop'){const t=sum(h),f=lv===0?6:lv===1?4.5:3.2;if(s.hands.every((x,i)=>i===p||!s.reg[i]||x.length*f>=t))return{t:'call',p}}
+    if(k==='stop'){const t=sum(h),f=lv===0?6:lv===1?4.5:3.2;if(s.hands.every((x,i)=>i===p||!s.reg[i]||x.length*f>t))return{t:'call',p}}
     return{t:'draw',p}}
   const cv=cover(h);if(cv.ms.length)return{t:'meld',p,ids:cv.ms[0]};
   for(const c of h){const m=HE.targets(s,p,c).sort((a,b)=>(b.o===p)-(a.o===p))[0];if(m)return{t:'attach',p,c,m:m.id}}
